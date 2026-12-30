@@ -1703,3 +1703,33 @@ resolve. Informal discussion can continue in the existing forum thread
       To decide: how the uploaded New buildings are moved (a modify
       changeset from the import account, or a revert and a new upload),
       and whether Reforma and Conflictos wait for this item.
+      Decision (2026-11-24): a modify changeset from the import account.
+      The uploaded objects keep their ids where a structure of today's run
+      matches them. Uploaded structures today's run holds in Conflicts are
+      deleted, and the pilot blocks' New structures that were never
+      uploaded are created, so the pilot equals today's New result set for
+      the eight blocks.
+      Generated (2026-11-24): `bin/update-uploaded.py` on schema
+      `piloto_20261124`, the Tejido around the pilot (9,902 footprints)
+      against a Live fetch of the area from 2026-11-24 (`data/piloto-update/`)
+      with the pilot's own objects taken out. Its structures in the eight
+      blocks equal `cov_20260924`'s. All 4,468 objects of changeset
+      190860628 were still version 1, edited by no one. All 240 uploaded
+      outlines and 600 parts match a structure or part of the run (IoU over
+      0.99 once moved).
+      - 233 New: moved to the corrected offset and the coverage group's
+        shared walls; 3,535 nodes moved, 22 ways change their node list.
+      - 7 held, deleted: 4 with a building work since the data date
+        (54-094-010, three on 54-119A-004A); 3 that overlap a Live building
+        by 0.4 to 1.2 m² once moved (54-094-020, two on 54-120-007A; Live
+        ways 924376381, 924376382, 924899145, traced on uncorrected imagery).
+      - 2 created: 54-090-029 and 54-090-027A, New since caprieldeluca
+        removed `building=yes` from the car wash way 1172334161 on
+        2026-11-17 (changeset 192057437). 029 lies inside the car wash area;
+        027A overlaps it by a strip at most 1.4 m wide, an edge of the car
+        wash outline.
+      Applied locally to the fetch: every building and part within 8 mm of
+      the run's shape, no node within 1 cm of a building way it is not on
+      (the eight reported nodes gone), no pilot building overlapping another
+      building. File: `piloto/velez-sarsfield/piloto-velez-sarsfield-actualizacion.osc`.
+      Not uploaded. Reforma and Conflictos of the pilot not regenerated.
