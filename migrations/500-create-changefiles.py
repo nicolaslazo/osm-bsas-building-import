@@ -74,8 +74,10 @@ class BuildingTranslation(ogr2osm.TranslationBase):
         return {k: v for k, v in tags.items() if v and not k.startswith("_")}
 
     def merge_tags(self, geometry_type, tags_existing_geometry, tags_new_geometry):
-        # Nodes and untagged rings are shared; an outline and a part of the same shape stay two ways
-        if geometry_type != "node" and (tags_existing_geometry or tags_new_geometry):
+        # Nodes and untagged rings are shared, and a ring with the shape of a tagged way is that way
+        # (a part filling another part's hole is its inner member); an outline and a part of the
+        # same shape stay two ways
+        if geometry_type != "node" and tags_existing_geometry and tags_new_geometry:
             return None
         return super().merge_tags(geometry_type, tags_existing_geometry, tags_new_geometry)
 
