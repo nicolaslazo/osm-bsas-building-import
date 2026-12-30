@@ -1,0 +1,421 @@
+== Goal ==
+
+The goal is to bring the [https://data.buenosaires.gob.ar/dataset/tejido-urbano official building dataset of the City of Buenos Aires] into OpenStreetMap, for two purposes: to add the buildings that are not on the map yet, which are the majority, and to update the ones that are already there but have outdated geometry or no height.
+
+== Schedule ==
+
+# 2024: the discussion starts in the [https://community.openstreetmap.org/t/datos-abiertos-de-edificacion-de-caba/117029 OSM Argentina forum thread].
+# Pilot test, carried out on 21/10/2026: the import account uploaded only the New structures of eight blocks in Vélez Sarsfield (changeset [https://www.openstreetmap.org/changeset/190860628 190860628]; see [[#Pilot test|Pilot test]]). The community reviewed the result in the forum.
+# This plan is published on the wiki and in the forum with the <code>import</code> tag. From that moment the 14-day wait required by the [[Import/Guidelines|Import Guidelines]] starts to run.
+# Objections raised in the forum during those 14 days are answered.
+# Pilot update, carried out on 24/11/2026: a modify changeset from the import account ([https://www.openstreetmap.org/changeset/192426603 192426603]) brought the pilot buildings already uploaded to the current state of the process, which includes what the review taught us (the correction of the footprints' position and shared walls between blocks). The pilot's Reshape and Conflicts files are still to be regenerated.
+# Round 1, once the pilot is updated: in two steps. First New is uploaded from the import account; then OSM is downloaded again, the process is run again and the Reshape challenge is enabled on MapRoulette. Conflicts waits.
+# Round 2, once the community has processed round 1: OSM is downloaded again, the whole process is run again and New, Reshape and Conflicts are published.
+
+After point 2 there are no fixed dates: each step starts when the previous one is complete.
+
+== Data to import ==
+
+=== Introduction to the data ===
+
+The GCBA's Tejido Urbano dataset holds about 1.39 million building footprints, spread over the city's 94 cadastral sections. Each footprint includes its height in metres and, in almost every case, its cadastral code (Section-Block-Parcel, referred to from here on as SMP).
+
+The dataset does not include the number of floors: the <code>altos</code> field is zero throughout the source, so <code>building:levels</code> is out of scope.
+
+=== Source and access ===
+
+It is published by the GCBA on its open data portal, as SHP, GeoJSON and CSV: [https://data.buenosaires.gob.ar/dataset/tejido-urbano Tejido Urbano on data.buenosaires.gob.ar].
+
+The set holds data up to 2021 and the file has not changed since 10/05/2021 (the data date, from here on). Buildings built or demolished after that date are not in it. So as not to overwrite those changes, the process holds in Conflicts the structures that may have changed since then (see [[#Data merging|Data merging]]):
+
+* those that overlap an OSM building drawn after that date;
+* those on a parcel with works started after that date.
+
+The same downloaded copy serves every round.
+
+==== Works started ====
+
+A second dataset is used to detect those parcels: [https://data.buenosaires.gob.ar/dataset/obras-iniciadas Obras Iniciadas] from the Agencia Gubernamental de Control (AGC), with the registered works that have already started. Each one carries its SMP, the type of work and its start date. It is updated every month; the copy used holds 16,218 works and is dated 05/10/2026. This dataset is only used to flag parcels.
+
+=== License ===
+
+CC-BY-2.5-AR, with [[:File:Solicitud-de-permiso-para-usar-datos-de-BA-Data-en-OpenStreetMap.png|explicit authorization from the GCBA]] for its use in OpenStreetMap. Obras Iniciadas has the same license.
+
+=== Dataset size ===
+
+About 1.39 million footprints in 94 sections. In the test run (see [[#Data merging|Data merging]]), about 83 % of the structures end up as New, with no OSM building underneath.
+
+=== OSM tags ===
+
+* {{Tag|building|yes}} on every building.
+* {{Tag|height}} in metres, with the dataset's height.
+* {{Tag|ref:cadastre|&lt;SMP&gt;}} (for example <code>87-006A-015</code>) on each building's way, but not on the parts. <code>ref:cadastre</code> was chosen over <code>smp</code> because it is the key used internationally for cadastral codes: it has thousands of uses, against none for <code>smp</code>.
+
+Many buildings are made of several footprints of different heights joined by a wall: almost 1 in 3 pairs of footprints that touch within the same parcel have different heights. In those cases the [[Simple 3D Buildings]] model (S3DB) is used, OSM's convention for describing a building as a volume, which is what 3D viewers such as OSM Buildings or F4 Map read:
+
+* the full outline is published as {{Tag|building|yes}} with the greatest height;
+* each footprint is published as {{Tag|building:part|yes}} with its own height.
+
+Informal settlements (parcels coded <code>BEM*</code>): each footprint is published as an independent building ({{Tag|building|yes}}), with no <code>ref:cadastre</code> and no height. The source heights in these neighbourhoods are not reliable; there are impossible values, such as 830 m.
+
+=== Position of the footprints ===
+
+[[File:CABA_edificios_offset_proyeccion.png|thumb|center|900px|Position of the footprints against the 2021 orthophoto, before and after the correction (A and B); offset measured across the whole city (C); rotation and scale, enlarged 100 times (D). The captions inside the figure are in Spanish]]
+
+The dataset's footprints come out shifted against the city's [https://servicios.usig.buenosaires.gob.ar/mapcache/tms/1.0.0/fotografias_aereas_2021_caba_3857@GoogleMapsCompatible/{z}/{x}/{y}.png 2021 orthophoto], the same source as the dataset: over most of the city, 1.86 m south and 0.41 m east of the roof edges they draw. Before cleaning the geometry, the process moves each block 1.86 m north and 0.41 m west.
+
+Not everything is corrected the same way. 1,084 blocks depart from that vector:
+
+* in 447 the footprints already match the orthophoto;
+* in 634 they have a different shift;
+* three (54-126, 44-2L and 44-2R) move by their own vector.
+
+The measurements are detailed in the [[#Phase 2: position and geometric tolerances|annex]].
+
+== Data merging ==
+
+Before publishing, each structure is compared with what already exists in OSM, so as not to duplicate buildings. A structure is a building or a group of footprints that share a wall. Each one is assigned to one of three groups:
+
+* '''New''': it overlaps no OSM building and no other OSM feature (streets, rail, water, parks, etc.), and its parcel has no works started after the data date. It is published as is. It is the great majority: about 83 % of the structures.
+* '''Reshape''': it clearly matches an OSM building of similar size, and neither that building nor the parcel changed after the data date. That building's geometry is replaced by the city's, and its id, its history and its tags (name, address, etc.) are kept.
+* '''Conflicts''': reviewed manually, one by one. In the test run they are 14.4 % of the structures (14.1 % of the dataset's footprints). A structure goes to Conflicts when:
+** the overlap is ambiguous: several OSM buildings involved, shapes of very different sizes, an invalid geometry or a building with tags that could be lost;
+** there are signs that something changed since the data date: an OSM building drawn afterwards or a work started;
+** the structure sits on another OSM feature, such as a street or a railway.
+
+The difference between Reshape and Conflicts is decided with two rules:
+
+# '''Link''': a structure and an OSM building are considered linked when they overlap in at least 1 m² and in more than half of the smaller of the two. Links form groups: one structure with one OSM building (1:1), several structures with one (N:1), one structure with several (1:N) or several with several (N:M).
+# '''Even group''': a group can only be Reshape if the union of its structures and the union of its OSM buildings overlap in more than half of the larger of the two. If the group is uneven, it goes to Conflicts.
+
+For example, a 57 m² bakery drawn in OSM inside a 1,141 m² structure is linked to it, but the group is uneven: as Reshape, the shop's name would move to the whole building.
+
+Before classifying, each run skips, without modifying them, the structures that are already in OSM. A structure is skipped if:
+
+* an OSM building carries its <code>ref:cadastre</code> and that SMP corresponds to a single structure, whatever its shape, to preserve a mapper's later edit;
+* an OSM building linked to it was last edited by the import account.
+
+In the test run 47 structures are skipped, which someone had already imported by hand from the same dataset in July 2026.
+
+The figures in this document come from a full test run (the "test run"), with:
+
+* the OSM buildings of 24/09/2026;
+* the other OSM features of 19/10/2026;
+* the works started up to 05/10/2026.
+
+They are recalculated with the download made before each round. Its 430,251 structures are split as follows:
+
+[[File:CABA_edificios_proporcion_nuevo_por_seccion.png|thumb|right|420px|Map of CABA with the proportion of new footprints per cadastral section]]
+
+{| class="wikitable" style="text-align:right"
+|+ Structures per group (test run)
+! style="text-align:left" | Group !! Structures !! Share
+|-
+| style="text-align:left" | New || 358,417 || 83.3 %
+|-
+| style="text-align:left" | Reshape || 9,830 || 2.3 %
+|-
+| style="text-align:left" | Conflicts || 62,004 || 14.4 %
+|-
+! style="text-align:left" | Total !! 430,251 !! 100 %
+|}
+
+Conflicts includes the groups held by the neighbour rule.
+
+The share of New varies a lot between sections:
+
+* in 58 of the 94 it exceeds 85 %;
+* in 16 it is below 50 %, almost all in the centre, the port and La Boca, where OSM already has many buildings drawn;
+* section 68, one of the smallest (162 structures), falls to 6 %.
+
+<div style="clear:both"></div>
+=== Real examples ===
+
+<gallery mode="packed" heights="300px">
+File:CABA_edificios_ejemplo_05-035-027.png|'''A.''' Parcel 05-035-027: six footprints of different heights published as one building=yes outline with six building:part
+File:CABA_edificios_ejemplo_manzana_46-130.png|'''B.''' Block 46-130 on the OSM map: 23 New footprints (green), 2 Reshape (yellow) and 8 Conflicts (red) around an already mapped warehouse
+File:CABA_edificios_ejemplo_reforma_38-110-029.png|'''C.''' Reshape on the OSM map: OSM building shifted almost a metre from the dataset footprint, with 90 % overlap
+</gallery>
+
+* '''A. A structure of several heights''' (parcel <code>05-035-027</code>, Talcahuano 36): there are six city footprints joined by a wall, between 8.4 m and 19.6 m high; the stepping can be checked on satellite imagery. They form a single structure. If that structure overlaps a single OSM building, the six are classified together as Reshape; they never end up some as New and others as Reshape.
+* '''B. A block with an already mapped warehouse''' (block <code>46-130</code>, between Crespo, Agustín de Vedia and Rabanal): the dataset holds 33 footprints in this block. The rule is strict: any overlap with an existing building is enough for a structure to stop being New.
+** 23 footprints form 18 structures that touch no OSM building and are published as New.
+** The already mapped warehouse is linked to the structure that occupies its place, which becomes Reshape (2 footprints).
+** The two neighbouring structures that also overlap the warehouse, but without a link, go to Conflicts (8 footprints). Once the warehouse is reshaped in OSM, those structures no longer sit on any existing building and can be reclassified as New in the next round.
+* '''C. A shifted building''' (SMP <code>38-110-029</code>): the OSM building (289 m²) and the dataset footprint (304 m²) have almost the same shape, but the OSM drawing is shifted about a metre from the footprint. The overlap covers 95 % of the OSM building and 90 % of the footprint, above the 50 % minimum in both cases. Only the geometry is replaced; the OSM id, history and tags are kept.
+
+The full rules are in the technical annex, [[#Phase 4: classification|Phase 4]]: when two polygons are considered "the same building", what happens if there are several on each side and what is done if the OSM building already has a name or address.
+
+== Data import ==
+
+=== Work plan ===
+
+The process has three steps:
+
+# '''Geometric cleaning''': the dataset has footprints shifted from the orthophoto, encoding errors, overlapping polygons, tiny holes and edges that do not fit. The position is corrected first and then the geometry, until each coverage group has no gaps or overlaps (detail in the annex). A coverage group is a block, or several blocks whose footprints touch with no street between them, cleaned as one.
+# '''Classification against OSM''': right before publishing, OSM's current state is downloaded (the "live data": buildings and, in addition, streets, rail, water and open spaces) and compared structure by structure (see [[#Data merging|Data merging]]). The works started after the data date are also consulted.
+# '''Review''': New and Conflicts are published as <code>.osm</code> files for JOSM, one per section (New) or per coverage group (Conflicts). Reshape is published as a MapRoulette challenge, with one task for each set of neighbouring Reshape groups within the same coverage group, so that shared walls get a single set of nodes. Each mapper reviews their task and uploads it from their own account.
+
+Flow: Tejido Urbano → geometric cleaning → Check 1 → classification against live OSM → Check 2 → output files.
+
+{| class="wikitable"
+! Result !! Format !! Who uploads it !! Pilot test !! Round 1 !! Round 2
+|-
+| New || one <code>.osm</code> per section || import account || only eight blocks (done) || yes (first step) || repeated with new OSM
+|-
+| Reshape || MapRoulette challenge || each mapper, from their account || no || yes (second step) || repeated with new OSM
+|-
+| Conflicts || one <code>.osm</code> per coverage group || the community, by hand || no || on hold || yes
+|}
+
+The checks are automatic verifications ([[#Phase 5: verification|detail in Phase 5]]). If either fails, the run stops and no file is generated.
+
+* '''Check 1''': reviews the clean geometry before looking at OSM. Valid coverages per coverage group, no null geometries, no lost footprints and no footprints of two groups closer than 2.2 cm.
+* '''Check 2''': reviews the classification before generating files. No New sits on an OSM building and no structure is split.
+
+Round 2 repeats the whole process with freshly downloaded OSM.
+
+The thresholds were calibrated with a fixed copy of OSM from 5 October 2025 (the "baseline"). That copy is used only for calibration: no published result comes from it. The classification figures in this document were calculated with the test run (see [[#Data merging|Data merging]]).
+
+For mappers, the tools are [[JOSM]], with the conflation plugin to review the Reshape cases, and [[MapRoulette]] to work task by task. Data processing runs separately, automatically (tools and commands in the annex).
+
+Publication:
+
+* The dedicated account [https://www.openstreetmap.org/user/Proyecto%20Tejido%20CABA Proyecto Tejido CABA] (on the wiki, [[User:Proyecto_Edificacion_CABA|Proyecto_Edificacion_CABA]]) uploads only the New files, through a script.
+** Conflicts is not uploaded automatically: the files are made available for the community to review and upload manually.
+** Reshape does not go through this account either: each mapper uploads it from their own, via MapRoulette.
+* Each changeset carries <code>source=*</code> with the dataset and the file's date: <code>Buenos Aires - Tejido Urbano (data.buenosaires.gob.ar, 2021-05-10)</code>. Its comment includes the hashtag <code>#tejido-urbano-caba</code>, both for New and for the Reshape tasks, whose challenge proposes that comment.
+* After the pilot test, the process is carried out in two rounds, following the schedule: the first publishes New and Reshape in two steps (first New; then, with freshly downloaded OSM, Reshape), and the second, with freshly downloaded OSM, adds Conflicts.
+
+Repository and code: [https://github.com/nicolaslazo/osm-bsas-building-import github.com/nicolaslazo/osm-bsas-building-import].
+
+=== Pilot test ===
+
+[[File:CABA_edificios_piloto_velez_sarsfield.png|thumb|right|420px|Pilot test: eight blocks in Vélez Sarsfield. Only the New structures (green) are uploaded]]
+
+Before round 1 a pilot test was carried out in eight contiguous blocks of Vélez Sarsfield, between Avenida Juan Bautista Alberdi, Coronel Ramón Lorenzo Falcón, Fernández and Diputado Osvaldo Benedetti: <code>54-90</code>, <code>54-91</code>, <code>54-92</code>, <code>54-93</code>, <code>54-94</code>, <code>54-119A</code>, <code>54-119B</code> and <code>54-120</code>.
+
+On 21/10/2026 the import account uploaded only the New structures, in the same format as in round 1 (changeset [https://www.openstreetmap.org/changeset/190860628 190860628]). Reshape and Conflicts were not modified.
+
+These blocks bring together the three groups in proportions similar to those of the whole city and contain the cases most worth reviewing before the mass import. 240 structures were uploaded, adding up to 680 dataset footprints. After the upload we waited a few days for the visualization and quality-control tools to update, and the result was reviewed in the forum thread.
+
+The review found two problems, which are already fixed in the process:
+
+* '''Walls between blocks''': eight nodes ended up a few millimetres from a neighbouring building's wall without being part of it, so the two buildings overlapped. It happened where two blocks touch with no street between them: each was cleaned separately and the shared wall kept the dataset's overlap or gap. Now those blocks are cleaned together, as a coverage group.
+* '''Position of the footprints''': the whole dataset is shifted against the orthophoto (see [[#Position of the footprints|Position of the footprints]]). The pilot buildings were uploaded in their original position.
+
+On 24/11/2026 the import account uploaded a modify changeset ([https://www.openstreetmap.org/changeset/192426603 192426603]) that brought the pilot to the current state of the process.
+
+The pilot's Reshape and Conflicts files are regenerated before round 1. If another error is detected, the process is fixed and, if needed, the upload is reverted according to the [[#Revert plan|Revert plan]].
+
+The pilot test's two changesets, the upload ([https://www.openstreetmap.org/changeset/190860628 190860628]) and the update ([https://www.openstreetmap.org/changeset/192426603 192426603]), can be reviewed on OSM or downloaded in JOSM. The [https://github.com/nicolaslazo/osm-bsas-building-import/blob/main/piloto/velez-sarsfield/piloto-velez-sarsfield.geojson GeoJSON version] gathers the three groups and can be viewed on a map on GitHub, without installing anything.
+
+[[File:CABA_edificios_piloto_antes_despues.png|thumb|center|900px|The OSM map before and after uploading the pilot test's 240 New structures]]
+
+=== Revert plan ===
+
+Before the first upload the procedure to undo the import is documented, as the [[Import/Guidelines|Import Guidelines]] require. All changesets carry the hashtag <code>#tejido-urbano-caba</code> in their comment. If an upload turns out to be defective:
+
+# The list of affected changesets is gathered: those of the import account, for New, and those that carry the hashtag, for Reshape. Both are filtered in [https://osmcha.org OSMCha] by user, comment and date range.
+# They are reverted with [https://revert.monicz.dev osm-revert] or with JOSM's [[JOSM/Plugins/Reverter|Reverter]] plugin, one at a time or in batches.
+# Where someone else edited an object after the upload, the revert produces a conflict. It is resolved by hand in JOSM and the later edit is kept when it is valid.
+# The revert is announced in the forum thread, with the list of reverted changesets.
+
+== Similar imports ==
+
+This plan follows the structure of the Fortaleza (Brazil) buildings import, which in turn cites other Brazilian projects:
+
+* [[Pt:Fortaleza/Importação de Edifícios PMF|Fortaleza (Ceará)]]
+* [[Pt:Import/Catalogue/Brazil PMPA Buildings Import|Porto Alegre]]
+* [[Rio de Janeiro/Import IPP Buildings|Rio de Janeiro]]
+* [[PMSP Buildings Import|São Paulo]]
+* [[Pt:Vitória/Planimetria de Vitória|Vitória]]
+
+== Technical annex ==
+
+This section summarizes each decision with its reason and the figures that back it, measured in test runs on PostGIS 3.6. The full code is in the repository.
+
+<div class="mw-collapsible mw-collapsed">
+=== Phase 1: cadastral code (SMP) ===
+
+Before any geometric cleaning the reading of the cadastral code (SMP, <code>section-block-parcel</code>) must be corrected, because errors at this point propagate to all later steps:
+
+* '''Normalization''': leading zeros are removed from the section and from the numeric part of the block, without modifying letter suffixes (<code>006A</code> → <code>6A</code>), and the original spelling is kept in a separate column. For example, <code>20-014</code> and <code>020-014</code> correspond to the same block: the four footprints of 020-014-045 share a wall with those of 20-014. Without normalizing, the process treated them as two different blocks and cleaned each part separately. The problem affected 19 sections.
+* '''Invalid SMPs''': they used to be rewritten as <code>0-0-0</code>, which grouped them all into a nonexistent block. Now they are stored as NULL and each footprint is published as its own parcel, with no <code>ref:cadastre</code>. There are 20,864 footprints.
+* '''Atypical SMPs''': codes that are not an ordinary number with a letter suffix, or parcels with more than 50 footprints (informal settlements, squares, public vacant lots, etc.). In these cases nothing is grouped: each footprint is treated as an independent building and parcel. There are 2,072 parcels and 40,556 footprints. For example:
+** informal settlements (<code>BEM</code>, 8,651 footprints), the largest family, which are also published with no height and no cadastral code;
+** the Chacarita Cemetery (<code>49-027-0FRE</code>): a single parcel almost a kilometre across with 72 footprints, where each pantheon, each niche gallery and each stretch of the perimeter wall is a separate footprint.
+* Parcels joined by a slash and an <code>Ñ</code> with double encoding are also fixed.
+
+<gallery mode="packed" heights="340px">
+File:CABA_edificios_cuadra_20-014.png|Block 20-014: 266 footprints with SMP 20-014 and 4 with SMP 020-014-045, stuck together
+File:CABA_edificios_smp_atipica_chacarita.png|Real atypical SMP on the OSM map: 72 footprints of the Chacarita Cemetery in a single cadastral parcel
+</gallery>
+
+=== Phase 2: position and geometric tolerances ===
+
+'''Position correction''' (before any cleaning, so that the cleaning sees the corrected positions):
+
+* '''Measurement''': the footprints were compared with the 2021 orthophoto on a 1 km grid (160 windows with at least 150 footprints up to 12 m high). 158 give the same vector: a median of 1.86 m north and 0.41 m west, with a standard deviation of 0.08 m and 0.07 m. The two remaining windows fall on informal settlements with no SMP.
+* '''Rotation and scale''': fitting a similarity transformation over the 10,141 ordinary blocks gives a rotation of 0.22″ and a scale of −2.5 ppm. The largest correction it would imply is 2.7 cm at the edge of the city, against a measurement noise between blocks of about 18 cm, so a translation alone is applied (panel D of the figure).
+* '''Patches''': some areas do not have the shift. 11,789 units were measured (blocks, and footprints with no SMP or in informal settlements grouped by contiguity at 8 m), with the result in the table below. The known areas are Villa 31, Villa 21-24 and Ciudad Oculta; others appear scattered across the city. The 2017 orthophoto shows the same pattern, so the patches are in the dataset and not in one orthophoto. The blocks of a patch are left as the city delivers them, Villa 31 included (its footprints stay about 2.9 m off the orthophoto).
+* '''Own vector''': three blocks move by the vector measured on them, which was checked on the orthophoto to fit the roofs:
+** 54-126: 4.45 m west and 1.82 m north;
+** 44-2L: 6.94 m west and 4.89 m north;
+** 44-2R: 10.13 m west and 13.14 m north.
+* '''Units without a reliable measurement''': a unit with no clear vector takes that of its neighbours (no shift if every block around it is a patch, the formal vector otherwise). Of the 82 units more than 1.5 m from every vector, about 78 are failed measurements: open ground with no edges, or tall buildings whose shadow pulls the fit.
+* '''Result''': 1,343,958 footprints moved (264 by their block's own vector) and 30,915 unchanged. The correction raises the median overlap between structures and linked OSM buildings from 0.87 to 0.90 of the smaller of the two and removes about 1 % of the overlaps with other OSM features.
+
+{| class="wikitable" style="text-align:right"
+|+ Measured units, by shift
+! style="text-align:left" | Shift !! Units !! Correction
+|-
+| style="text-align:left" | Formal vector (1.86 m north and 0.41 m west) || 11,606 || style="text-align:left" | move by the formal vector
+|-
+| style="text-align:left" | No shift || 164 || style="text-align:left" | stay as the city delivers them
+|-
+| style="text-align:left" | Villa 31 vector (2.39 m north and 1.56 m east) || 16 || style="text-align:left" | stay as the city delivers them
+|-
+| style="text-align:left" | Own vector || 3 || style="text-align:left" | move by their own vector
+|-
+! style="text-align:left" | Total !! 11,789 !!
+|}
+
+'''Coverage groups''' (where two blocks touch with no street between them, they share a wall):
+
+* Cleaning and simplification worked block by block, on the premise that a street separates a block from its neighbours. Where there is no street, each side was cleaned separately and the shared wall kept the dataset's overlap or its gap of a few millimetres (the pilot's eight nodes). Before this correction, the output held 285 pairs of footprints from two blocks that overlapped (18,025 m²).
+* Now the blocks whose footprints come within 22 cm, directly or through a chain, form a coverage group. There are 116 such block pairs: 192 blocks in 77 groups of two or more (the largest, of 16), out of 12,680 groups in all. Three groups cross the border between two sections and are published whole in a single file.
+* When cleaned as a single coverage, each overlap between blocks goes to the larger footprint, as it already did inside a block. 34 footprints lose more than half of their area, in 5 groups; those left split go to Conflicts.
+
+'''Tolerances'''. Two parameters define how each coverage group is "stitched" so that no gaps or overlaps remain:
+
+* '''Snapping distance''' (joining nearby vertices): 22 cm. Raising the tolerated gap width to 22 cm was also tried, with a much worse result: 729 footprints emptied or displaced more than 2 m, against 253 with the chosen combination. So the gap width was kept at 2.2 cm and only the snapping was raised to 22 cm.
+* '''Coverage simplification''' (<code>ST_CoverageSimplify</code>) at 22 cm, including the borders between blocks. It reduces the vertices from 15.1 to 12.0 million without displacing any point more than 50 cm.
+* Footprints that the cleaning leaves empty (their geometry collapses to null) are discarded and do not go to Conflicts. There are 253 out of 1.39 million: almost identical duplicates with different heights.
+* The PostGIS version is pinned to 17-3.6, because coverage cleaning does not exist in 3.5, and the migration runner stops at the first error instead of continuing silently.
+* Footprints of the same parcel and height are joined into a single building only if they share a wall (a line). If they touch only at a corner (a point), they are not considered connected.
+
+[[File:CABA_edificios_limpieza_77-098-004C.png|thumb|right|480px|Parcel 77-098-004C before and after geometric cleaning]]
+
+'''Real example''' (parcel <code>77-098-004C</code>, Mercado Vélez Sarsfield): the source dataset has 8 overlapping footprints, five of them 2.8 m high. Footprints of equal height that touch are joined, nested ones are cut out of their container and the coverage is cleaned and simplified. The result is 4 parts with no overlap and 50 vertices instead of 139.
+
+<div style="clear:both"></div>
+=== Phase 3: output model ===
+
+* The <code>.osm</code> files are generated with [https://github.com/roelderickx/ogr2osm ogr2osm], reading directly from PostGIS and merging nodes with the same rounded coordinate, so that neighbouring buildings share the nodes of their common wall.
+* '''Coordinate rounding''': 7 decimals (~1.1 cm), OSM's native precision. Each point moves at most ~0.55 cm, less than the gap width of Phase 2, so neither the coverage nor the shared walls break.
+* Structures with sectors of different heights are published with the full Simple 3D model: a {{Tag|building|yes}} outline plus one {{Tag|building:part|yes}} per footprint, as in the example in [[#Data merging|Data merging]].
+* '''Interior holes''', such as courtyards: if the hole is smaller than 1 m² it is filled, as scanning noise; if larger, the building is published as a {{Tag|type|multipolygon}} relation. The largest hole detected is the pitch of the Monumental stadium (26,347 m²).
+
+=== Phase 4: classification ===
+
+This phase decides whether each structure is New, Reshape or Conflicts. The rules are these:
+
+* '''Link''': a structure and an OSM building are linked when they overlap in at least 1 m² and in more than half of the smaller of the two. Linking on any overlap from 5 % up was tried, but it generated huge N:M chains (up to 1,954 footprints entangled with 1,613 OSM buildings), because OSM and the city do not always divide buildings along the same walls.
+* '''Even group''': links form groups of structures and OSM buildings (1:1, N:1, 1:N or N:M). For a group to be Reshape, the union of its structures and the union of its OSM buildings must overlap in more than half of the larger of the two. If that is not met, the group is uneven and goes to Conflicts.
+** This prevents the tags of a 30 m² shop from moving to a 300 m² building, or an OSM building drawn over the whole plot from being reduced to a single house.
+** The comparison is made per group and not per pair: in an N:1 each footprint covers only part of the OSM building, even if together they cover all of it.
+* '''1:1 and N:1''' (one or several city footprints against a single OSM building) that form an even group are classified as Reshape, even if the shapes do not match exactly. No other overlap or distance threshold applies: the city's geometry comes from photogrammetry and is more accurate than a hand drawing, and a different shape indicates that the OSM drawing is outdated.
+* '''Neighbour rule''': if any part of a Reshape group overlaps an unlinked OSM building that is going to remain (unchanged or in Conflicts), the whole group goes to Conflicts, so as not to add new overlaps to OSM.
+** The OSM buildings of any group that goes to Conflicts remain, so they also hold their neighbours.
+** In the test run, this rule holds 40 % of the groups that would otherwise be Reshape (5,598 of 13,864).
+** If the neighbour is published, the group is released in the next round.
+* '''Other OSM features''': anything that sits on an OSM feature that is not a building goes to Conflicts, and a person decides each case.
+** '''What is held''': a structure that would be New and overlaps a mapped street, rail, waterway, water body, park, playground, garden, pitch or track, parking lot or cemetery. Also a whole Reshape group if any of its structures overlaps one of those features, even if the OSM building already did.
+** '''When it counts''': when the feature enters the structure by more than 0.5 m (one that only grazes a wall does not count), at any level (there are footbridges, tunnels and ramps).
+** '''Features''':
+*** ways with <code>highway</code>, <code>area:highway</code>, <code>railway</code> or <code>waterway</code>;
+*** areas with <code>natural=water</code>, <code>leisure=park|pitch|playground|garden|track</code>, <code>amenity=parking</code> or <code>landuse=railway|grass|cemetery</code>.
+* '''OSM building later than the data date''': if any OSM building of a Reshape group was first drawn after 10/05/2021, the group goes to Conflicts: it may stand where the dataset's building has since been demolished, and Reshape would replace it with an older shape.
+** The date comes from the way's first version, so a building drawn earlier and redrawn later counts as later.
+** It does not affect New: its structures overlap no OSM building.
+* '''Works after the data date''': a structure on a parcel with a work started since 10/05/2021 (Obras Iniciadas, of any type, finished or not) goes to Conflicts, whether it would be New or is part of a Reshape group, because a work implies a demolition or leaves the footprint outdated.
+** The gap between the photogrammetry and that date is taken as negligible, and some false positives and negatives are accepted.
+* '''1:N''' (one footprint against several OSM buildings): it is merged as Reshape if at most one of those buildings has its own tags (name, address, etc.). With two or more tagged buildings it goes to Conflicts, because there is no safe criterion to decide which tags to keep.
+* '''N:1''' (several footprints against one OSM building): the structure with the greatest overlap keeps the way, its history and its tags; the others are added as new ways, with no tags. If the OSM building has tags and its structures fall in more than one parcel, the group goes to Conflicts: the tags might belong to a parcel other than the one that keeps the way.
+* The '''Conflicts reasons''' are twelve (table below). Each structure keeps in the process database every reason that applies to it, but they are not published as a tag or in the files: JOSM hides <code>fixme</code> by default, and those tags could reach OSM without anyone seeing them.
+
+{| class="wikitable" style="text-align:right"
+|+ Structures in Conflicts by reason (test run)
+! style="text-align:left" | Reason !! Structures
+|-
+| style="text-align:left" | Neighbour that remains || 17,729
+|-
+| style="text-align:left" | Overlap without a link || 15,905
+|-
+| style="text-align:left" | Overlap with an OSM feature that is not a building || 13,312
+|-
+| style="text-align:left" | N:1 with tags in several parcels || 10,537
+|-
+| style="text-align:left" | OSM building later than the data date || 10,433
+|-
+| style="text-align:left" | Work started since the data date || 8,431
+|-
+| style="text-align:left" | Uneven group || 7,101
+|-
+| style="text-align:left" | N:M tangle || 1,255
+|-
+| style="text-align:left" | <code>building:part</code> already in OSM || 788
+|-
+| style="text-align:left" | 1:N with ambiguous tags || 642
+|-
+| style="text-align:left" | Footprint split in cleaning || 462
+|-
+| style="text-align:left" | Invalid geometry || 0
+|}
+
+That makes 62,004 structures in Conflicts. A structure can have several reasons (17,653 have more than one), so the column adds up to more than the total.
+
+[[File:CABA_edificios_grupo_N1_08-060.png|thumb|right|420px|Real N:1 group: three dataset structures linked to a single OSM building]]
+
+'''Link example:''' the city divides a building into three footprints and OSM has it drawn as one. If each footprint has more than half of its area inside that OSM building, the three are linked as an N:1 group. If, in addition, together the three cover more than half of the OSM building, the group is even and is classified as Reshape, even if the shape of each footprint does not exactly match the OSM drawing.
+
+'''Real example''' (SMP <code>08-060-009</code> to <code>011</code>): three neighbouring houses, each on its own parcel, are drawn in OSM as a single building with no tags of its own. Each structure has between 61 % and 78 % of its area inside that building, so the three are linked. Together the three cover 51 % of the OSM building, so the group is even, by a small margin. The one with the greatest overlap keeps the way; the other two are added as new ways.
+
+<div style="clear:both"></div>
+[[File:CABA_edificios_regla_del_vecino_31-102-029A.png|thumb|left|360px|Neighbour rule: the structure covers 27 m² of an unlinked OSM building and the group goes to Conflicts]]
+
+'''Real example of the neighbour rule''' (SMP <code>31-102-029A</code>): the structure (241 m²) is linked to an OSM building of almost the same size (242 m²), with which it overlaps by 86 %, and would be Reshape. But it also covers 27 m² of a neighbouring building (a 198 m² clothes shop) that is not linked to any footprint. That neighbour remains in OSM, so Reshape would add a new overlap; that is why the group goes to Conflicts.
+
+<div style="clear:both"></div>
+[[File:CABA_edificios_grupo_desparejo_74-83-019.png|thumb|right|360px|Uneven group: a 57 m² bakery linked to a 1,141 m² structure]]
+
+'''Real example of an uneven group''' (SMP <code>74-83-019</code>): in OSM there is a bakery drawn as a 57 m² building, with a name and a shop type. The city structure that contains it measures 1,141 m². They overlap in 45 m², more than half of the bakery, so they are linked; but that overlap is only 4 % of the structure. As Reshape, the bakery's name and shop type would move to the whole building. That is why the group goes to Conflicts.
+
+OSM buildings with no footprint underneath (for example, a demolished one that the dataset no longer records) are left out of the process: they are not classified, not listed and not modified.
+
+<div style="clear:both"></div>
+=== Phase 5: verification ===
+
+Two checks stop the full run if they fail, and in that case no file is written:
+
+* '''Check 1''', after geometric cleaning (it needs no OSM data): each coverage group forms a valid coverage, there are no null or multipart geometries, the footprint count balances at each migration step and the footprints of two different coverage groups do not come closer than 2.2 cm.
+* '''Check 2''', after classifying and before generating files: each structure is in a single group, no New sits on an OSM building and no structure is split between two files.
+
+The other checks (geometric drift, height distribution, spatial coherence of the SMP, idempotence of a second run, etc.) generate a report, but do not stop the run.
+
+=== Phase 6: publication (technical detail) ===
+
+* The OSM reference copy of 5/10/2025 (the baseline) is used only to calibrate thresholds. Nothing derived from it is published. It was obtained with a search by name and included 2,745 buildings outside Argentina.
+* Before each round OSM is downloaded again with [[Overpass API|Overpass]], bounded to the CABA polygon, in two queries:
+** the main one (<code>out meta;</code>, as raw <code>.osm</code>) brings the buildings, including <code>building:part</code>, relations and every way that shares a node with a building, plus the streets, rail, water and open areas that are compared with the structures (see [[#Phase 4: classification|Phase 4]]);
+** the second, at the data date, returns which ways already had the <code>building</code> tag on 10/05/2021.
+* New and Conflicts files:
+** New: one per section (94). The largest has about 29,000 ways and 124,000 nodes (~18 MB); the median, about 12,000 ways (~8 MB). In total New adds up to about 6.3 million elements (1.25 million ways and 5.0 million nodes), which the import account uploads in changesets of up to 10,000 elements.
+** Conflicts: one per coverage group (7,387 files).
+** A coverage group that crosses a section border goes whole to the file of the section of its key.
+** Footprints with no SMP go in small separate files (914 of New and 352 of Conflicts); whether to group them is still to be decided.
+* Reshape is published as a MapRoulette challenge, with one task for each set of neighbouring Reshape groups (those that share a node position, directly or through others) within the same coverage group.
+** In the test run there are 5,946 tasks: 4,784 with a single group and 1,162 with two or more; the largest has 21 groups.
+** Each task brings an <code>.osm</code>/<code>.osc</code> that JOSM loads as a proposed change; the mapper reviews it, adjusts it if needed and uploads it from their own account. That is why the import account is not used here: the Import Guidelines reserve it for edits that nobody reviews one by one.
+* Reshape is generated after uploading New, with freshly downloaded OSM. Where a Reshape node falls exactly on the position of an existing node, that node is reused, so Reshape buildings share walls with the New ones beside them without duplicating nodes. Old nodes that are left unused when several neighbouring tasks are completed are checked against OSM and deleted before the next round.
+* Each changeset carries <code>source=*</code> with the dataset and the file's date (2021-05-10), which the download script reads from the file itself and stores next to it. <code>source</code> is not added to each object, following current OSM practice.
+* Before round 1 two conditions must be met: the documented revert procedure (see [[#Revert plan|Revert plan]]) and the 14-day wait in the forum elapsed with no pending objections.
+</div>
+
+== Sources ==
+
+* [https://data.buenosaires.gob.ar/dataset/tejido-urbano Tejido Urbano dataset]
+* [https://data.buenosaires.gob.ar/dataset/obras-iniciadas Obras Iniciadas dataset]
+* [https://community.openstreetmap.org/t/datos-abiertos-de-edificacion-de-caba/117029 OSM Argentina forum thread]
+* [https://github.com/nicolaslazo/osm-bsas-building-import Pipeline repository]

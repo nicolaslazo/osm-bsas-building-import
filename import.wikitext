@@ -1,0 +1,418 @@
+== Objetivo ==
+
+El objetivo es incorporar a OpenStreetMap el [https://data.buenosaires.gob.ar/dataset/tejido-urbano dataset oficial de edificación de la Ciudad de Buenos Aires], con dos fines: cargar los edificios que todavía no están en el mapa, que son la mayoría, y actualizar los que ya están pero tienen geometría desactualizada o carecen de altura.
+
+== Cronograma ==
+
+# 2024: comienza la discusión en el [https://community.openstreetmap.org/t/datos-abiertos-de-edificacion-de-caba/117029 hilo de OSM Argentina].
+# Prueba piloto, llevada a cabo el 21/10/2026: la cuenta de importación subió las estructuras de Nuevo de ocho manzanas de Vélez Sarsfield (changeset [https://www.openstreetmap.org/changeset/190860628 190860628]; ver [[#Prueba piloto|Prueba piloto]]). La comunidad revisó el resultado en el foro.
+# Se publica este plan en la wiki y en el foro con la etiqueta <code>import</code>. Desde ese momento corren los 14 días de espera que exigen las [[Import/Guidelines|Import Guidelines]].
+# Se responden las objeciones que surjan en el foro durante esos 14 días.
+# Actualización del piloto, realizada el 24/11/2026: un changeset de modificación de la cuenta de importación ([https://www.openstreetmap.org/changeset/192426603 192426603]) llevó los edificios del piloto ya subidos al estado actual del proceso, que incorpora lo aprendido en la revisión (corrección de la posición de las huellas y paredes compartidas entre manzanas). Quedan por regenerar sus archivos de Reforma y Conflictos.
+# Ronda 1, una vez actualizado el piloto: en dos pasos. Primero se sube Nuevo desde la cuenta de importación; después se vuelve a descargar OSM, se ejecuta el proceso otra vez y se habilita el desafío de Reforma en MapRoulette. Conflictos queda en espera.
+# Ronda 2, una vez que la comunidad procesa la ronda 1: se vuelve a descargar OSM, se ejecuta el proceso completo otra vez y se publican Nuevo, Reforma y Conflictos.
+
+Después del punto 2 no hay fechas fijas: cada paso comienza cuando se completa el anterior.
+
+== Datos a importar ==
+
+=== Introducción a los datos ===
+
+El dataset Tejido Urbano del GCBA contiene unas 1,39 millones de huellas de edificación, repartidas en las 94 secciones catastrales de la ciudad. Cada huella incluye su altura en metros y, en casi todos los casos, su código catastral (Sección-Manzana-Parcela, de ahora en adelante referido como SMP).
+
+El dataset no incluye la cantidad de pisos: el campo <code>altos</code> figura en cero en toda la fuente, por lo que <code>building:levels</code> queda fuera del alcance.
+
+=== Origen y acceso a los datos ===
+
+Lo publica el GCBA en su portal de datos abiertos, en SHP, GeoJSON y CSV: [https://data.buenosaires.gob.ar/dataset/tejido-urbano Tejido Urbano en data.buenosaires.gob.ar].
+
+El conjunto contiene datos hasta 2021 y el archivo no cambia desde el 10/05/2021 (de ahora en adelante, la fecha de los datos). Los edificios construidos o demolidos después de esa fecha no figuran en él. Para no pisar esos cambios, el proceso retiene en Conflictos las estructuras que pudieron cambiar desde entonces (ver [[#Combinación de datos|Combinación de datos]]):
+
+* las que se superponen con un edificio de OSM dibujado después de esa fecha;
+* las que están en una parcela con una obra iniciada después de esa fecha.
+
+==== Obras iniciadas ====
+
+Para detectar esas parcelas se usa un segundo dataset, [https://data.buenosaires.gob.ar/dataset/obras-iniciadas Obras Iniciadas] de la Agencia Gubernamental de Control (AGC), con las obras registradas que ya comenzaron. Cada una trae su SMP, el tipo de obra y la fecha de inicio. Se actualiza todos los meses; la copia usada tiene 16.218 obras y es del 05/10/2026. Este dataset sólo se usa para marcar parcelas.
+
+=== Licencia ===
+
+CC-BY-2.5-AR, con [[:File:Solicitud-de-permiso-para-usar-datos-de-BA-Data-en-OpenStreetMap.png|autorización explícita del GCBA]] para su uso en OpenStreetMap. Obras Iniciadas tiene la misma licencia.
+
+=== Tamaño del conjunto de datos ===
+
+Unas 1,39 millones de huellas en 94 secciones. En la ejecución de prueba (ver [[#Combinación de datos|Combinación de datos]]), cerca del 83 % de las estructuras queda como Nuevo, sin ningún edificio de OSM debajo.
+
+=== Etiquetas en OSM ===
+
+* {{Tag|building|yes}} en todos los edificios.
+* {{Tag|height}} en metros, con la altura del dataset.
+* {{Tag|ref:cadastre|&lt;SMP&gt;}} (por ejemplo <code>87-006A-015</code>) en el way de cada edificio, pero no en las partes. Se eligió <code>ref:cadastre</code> y no <code>smp</code> porque es la clave que se usa internacionalmente para códigos catastrales: registra miles de usos, contra ninguno de <code>smp</code>.
+
+Muchos edificios están formados por varias huellas de distinta altura unidas por pared: casi 1 de cada 3 pares de huellas que se tocan dentro de un mismo lote tienen alturas distintas. En esos casos se usa el modelo [[Simple 3D Buildings]] (S3DB), la convención de OSM para describir un edificio como volumen, que es lo que leen los visores 3D como OSM Buildings o F4 Map:
+
+* el contorno completo se publica como {{Tag|building|yes}} con la altura mayor;
+* cada huella se publica como {{Tag|building:part|yes}} con su propia altura.
+
+Asentamientos informales (parcelas con código <code>BEM*</code>): cada huella se publica como edificio independiente ({{Tag|building|yes}}), sin <code>ref:cadastre</code> y sin altura. Las alturas de origen en estos barrios no son confiables; hay valores imposibles, como 830 m.
+
+=== Posición de las huellas ===
+
+[[File:CABA_edificios_offset_proyeccion.png|thumb|center|900px|Posición de las huellas respecto de la ortofoto 2021, antes y después de la corrección (A y B); desplazamiento medido en toda la ciudad (C); rotación y escala, ampliadas 100 veces (D)]]
+
+Las huellas del dataset salen corridas respecto de la [https://servicios.usig.buenosaires.gob.ar/mapcache/tms/1.0.0/fotografias_aereas_2021_caba_3857@GoogleMapsCompatible/{z}/{x}/{y}.png ortofoto 2021] de la ciudad, la misma fuente que el dataset: en la mayor parte de la ciudad, 1,86 m al sur y 0,41 m al este de los bordes de techo que dibujan. Antes de limpiar la geometría, el proceso mueve cada manzana 1,86 m al norte y 0,41 m al oeste.
+
+No se corrige todo por igual. 1.084 manzanas se apartan de ese vector:
+
+* en 447 las huellas ya coinciden con la ortofoto;
+* en 634 tienen otro corrimiento;
+* tres (54-126, 44-2L y 44-2R) se mueven con su propio vector.
+
+Detalle de las mediciones en el [[#Fase 2: posición y tolerancias geométricas|anexo]].
+
+== Combinación de datos ==
+
+Antes de publicar, cada estructura se compara con lo que ya existe en OSM, para no duplicar edificios. Se denomina estructura a un edificio o a un grupo de huellas que comparten pared. Cada una se asigna a uno de tres grupos:
+
+* '''Nuevo''': no se superpone con ningún edificio de OSM ni con otro elemento de OSM (calles, vías, agua, parques, etc.), y su parcela no tiene obras iniciadas después de la fecha de los datos. Se publica tal cual. Es la gran mayoría: cerca del 83 % de las estructuras.
+* '''Reforma''': coincide claramente con un edificio de OSM de tamaño parecido, y ni ese edificio ni la parcela cambiaron después de la fecha de los datos. La geometría de ese edificio se reemplaza por la de la ciudad, y se conservan su id, su historial y sus etiquetas (nombre, dirección, etc.).
+* '''Conflictos''': se revisan manualmente, uno por uno. En la ejecución de prueba son el 14,4 % de las estructuras (14,1 % de las huellas del dataset). Van a Conflictos cuando:
+** la superposición es ambigua: varios edificios de OSM involucrados, formas de tamaños muy distintos, una geometría inválida o un edificio con etiquetas que podrían perderse;
+** hay indicios de que algo cambió desde la fecha de los datos: un edificio de OSM dibujado después o una obra iniciada;
+** la estructura pisa otro elemento de OSM, como una calle o una vía.
+
+La diferencia entre Reforma y Conflictos se decide con dos reglas:
+
+# '''Vínculo''': una estructura y un edificio de OSM se consideran vinculados cuando se superponen en al menos 1 m² y en más de la mitad del menor de los dos. Los vínculos forman grupos: una estructura con un edificio de OSM (1:1), varias estructuras con uno (N:1), una estructura con varios (1:N) o varias con varios (N:M).
+# '''Grupo parejo''': un grupo solo puede ser Reforma si la unión de sus estructuras y la unión de sus edificios de OSM se superponen en más de la mitad de la mayor de las dos. Si el grupo es desparejo, pasa a Conflictos.
+
+Por ejemplo, una panadería de 57 m² dibujada en OSM dentro de una estructura de 1.141 m² queda vinculada a ella, pero el grupo es desparejo: como Reforma, el nombre del comercio pasaría al edificio entero.
+
+Antes de clasificar, cada ejecución omite sin modificarlas las estructuras que ya están en OSM. Una estructura se omite si:
+
+* un edificio de OSM lleva su <code>ref:cadastre</code> y ese SMP corresponde a una sola estructura, cualquiera sea su forma, para conservar la edición posterior de un mapeador;
+* un edificio de OSM vinculado a ella fue editado por última vez por la cuenta de importación.
+
+En la ejecución de prueba se omiten 47 estructuras, que alguien ya había importado a mano del mismo dataset en julio de 2026.
+
+Las cifras de este documento salen de una ejecución completa de prueba (la "ejecución de prueba"), con:
+
+* los edificios de OSM del 24/09/2026;
+* los demás elementos de OSM del 19/10/2026;
+* las obras iniciadas del 05/10/2026.
+
+Se recalculan con la descarga previa a cada ronda. Sus 430.251 estructuras se reparten así:
+
+[[File:CABA_edificios_proporcion_nuevo_por_seccion.png|thumb|right|420px|Mapa de CABA con la proporción de huellas nuevas por sección catastral]]
+
+{| class="wikitable" style="text-align:right"
+|+ Estructuras por grupo (ejecución de prueba)
+! style="text-align:left" | Grupo !! Estructuras !! Proporción
+|-
+| style="text-align:left" | Nuevo || 358.417 || 83,3 %
+|-
+| style="text-align:left" | Reforma || 9.830 || 2,3 %
+|-
+| style="text-align:left" | Conflictos || 62.004 || 14,4 %
+|-
+! style="text-align:left" | Total !! 430.251 !! 100 %
+|}
+
+Conflictos incluye los grupos retenidos por la regla del vecino.
+
+La proporción de Nuevo varía mucho entre secciones:
+
+* en 58 de las 94 supera el 85 %;
+* en 16 queda por debajo del 50 %, casi todas en el centro, el puerto y La Boca, donde OSM ya tiene muchos edificios dibujados;
+* la sección 68, una de las más chicas (162 estructuras), llega al 6 %.
+
+<div style="clear:both"></div>
+=== Ejemplos reales ===
+
+<gallery mode="packed" heights="300px">
+File:CABA_edificios_ejemplo_05-035-027.png|'''A.''' Lote 05-035-027: seis huellas de distinta altura publicadas como un contorno building=yes con seis building:part
+File:CABA_edificios_ejemplo_manzana_46-130.png|'''B.''' Manzana 46-130 sobre el mapa de OSM: 23 huellas Nuevo (verde), 2 Reforma (amarillo) y 8 Conflictos (rojo) alrededor de un galpón ya mapeado
+File:CABA_edificios_ejemplo_reforma_38-110-029.png|'''C.''' Reforma sobre el mapa de OSM: edificio de OSM corrido casi un metro respecto de la huella del dataset, con 90 % de superposición
+</gallery>
+
+* '''A. Una estructura de varias alturas''' (lote <code>05-035-027</code>, Talcahuano 36): hay seis huellas de la ciudad unidas por pared, de entre 8,4 m y 19,6 m de altura; el escalonamiento se puede corroborar en imágenes satelitales. Forman una sola estructura. Si esa estructura se superpone con un único edificio de OSM, las seis se clasifican juntas como Reforma; nunca quedan unas como Nuevo y otras como Reforma.
+* '''B. Una manzana con un galpón ya mapeado''' (manzana <code>46-130</code>, entre Crespo, Agustín de Vedia y Rabanal): el dataset contiene 33 huellas en esta manzana. La regla es estricta: cualquier superposición con un edificio existente basta para que una estructura deje de ser Nuevo.
+** 23 huellas forman 18 estructuras que no tocan ningún edificio de OSM y se publican como Nuevo.
+** El galpón ya mapeado queda vinculado a la estructura que ocupa su lugar, que pasa a Reforma (2 huellas).
+** Las dos estructuras vecinas que también se superponen con el galpón, pero sin vínculo, pasan a Conflictos (8 huellas). Una vez que el galpón se reforme en OSM, esas estructuras ya no pisan ningún edificio existente y pueden recategorizarse como Nuevo en la ronda siguiente.
+* '''C. Un edificio desplazado''' (SMP <code>38-110-029</code>): el edificio de OSM (289 m²) y la huella del dataset (304 m²) tienen casi la misma forma, pero el dibujo de OSM está corrido cerca de un metro respecto de la huella. La superposición cubre el 95 % del edificio de OSM y el 90 % de la huella, por encima del mínimo del 50 % en los dos casos. Se reemplaza solo la geometría; el id, el historial y las etiquetas de OSM se conservan.
+
+Las reglas completas están en el anexo técnico, [[#Fase 4: clasificación|Fase 4]]: cuándo dos polígonos se consideran "el mismo edificio", qué ocurre si hay varios de cada lado y qué se hace si el edificio de OSM ya tiene nombre o dirección.
+
+== Importación de datos ==
+
+=== Plan de trabajo ===
+
+El proceso consta de tres pasos:
+
+# '''Limpieza geométrica''': el dataset trae huellas corridas respecto de la ortofoto, errores de codificación, polígonos superpuestos, agujeros minúsculos y bordes que no encajan. Se corrige la posición y después la geometría, hasta que cada grupo de cobertura queda sin huecos ni superposiciones (detalle en el anexo). Un grupo de cobertura es una manzana, o varias manzanas cuyas huellas se tocan sin calle de por medio, que se limpian como una sola.
+# '''Clasificación contra OSM''': justo antes de publicar se descarga el estado actual de OSM (los "datos en vivo": edificios y, además, calles, vías, agua y espacios abiertos) y se compara estructura por estructura (ver [[#Combinación de datos|Combinación de datos]]). También se consultan las obras iniciadas después de la fecha de los datos.
+# '''Revisión''': Nuevo y Conflictos se publican como archivos <code>.osm</code> para JOSM, uno por sección (Nuevo) o por grupo de cobertura (Conflictos). Reforma se publica como desafío de MapRoulette, con una tarea por cada conjunto de grupos de Reforma vecinos dentro de un mismo grupo de cobertura, para que las paredes compartidas tengan un solo juego de nodos. Cada mapeador revisa su tarea y la sube desde su propia cuenta.
+
+Flujo: Tejido Urbano → limpieza geométrica → Control 1 → clasificación contra OSM en vivo → Control 2 → archivos de salida.
+
+{| class="wikitable"
+! Resultado !! Formato !! Quién lo sube !! Prueba piloto !! Ronda 1 !! Ronda 2
+|-
+| Nuevo || un <code>.osm</code> por sección || cuenta de importación || solo ocho manzanas (hecho) || sí (primer paso) || se repite con OSM nuevo
+|-
+| Reforma || desafío de MapRoulette || cada mapeador, desde su cuenta || no || sí (segundo paso) || se repite con OSM nuevo
+|-
+| Conflictos || un <code>.osm</code> por grupo de cobertura || la comunidad, a mano || no || en espera || sí
+|}
+
+Los controles son verificaciones automáticas ([[#Fase 5: verificación|detalle en la Fase 5]]). Si alguno de los dos falla, la ejecución se detiene y no se genera ningún archivo.
+
+* '''Control 1''': revisa la geometría limpia antes de mirar OSM. Coberturas válidas por grupo de cobertura, sin geometrías nulas, sin huellas perdidas y sin huellas de dos grupos a menos de 2,2 cm.
+* '''Control 2''': revisa la clasificación antes de generar archivos. Ningún Nuevo pisa un edificio de OSM y ninguna estructura queda partida.
+
+La ronda 2 repite el proceso completo con OSM descargado de nuevo.
+
+Los umbrales se calibraron con una copia fija de OSM del 5 de octubre de 2025 (la "línea de base"). Esa copia se usa solo para calibrar y ningún resultado publicado sale de ella. Las cifras de clasificación de este documento se calcularon con la ejecución de prueba (ver [[#Combinación de datos|Combinación de datos]]).
+
+Para los mapeadores, las herramientas son [[JOSM]], con el plugin de conflación para revisar los casos de Reforma, y [[MapRoulette]] para trabajar tarea por tarea. El procesamiento de datos se ejecuta aparte, de forma automática (herramientas y comandos en el anexo).
+
+Publicación:
+
+* La cuenta dedicada [https://www.openstreetmap.org/user/Proyecto%20Tejido%20CABA Proyecto Tejido CABA] (en la wiki, [[User:Proyecto_Edificacion_CABA|Proyecto_Edificacion_CABA]]) sube únicamente los archivos de Nuevo mediante un script.
+** Conflictos no se sube automáticamente: los archivos quedan disponibles para que la comunidad los revise y los suba manualmente.
+** Reforma tampoco pasa por esta cuenta: cada mapeador la sube desde la suya, vía MapRoulette.
+* Cada changeset lleva <code>source=*</code> con el dataset y la fecha del archivo: <code>Buenos Aires - Tejido Urbano (data.buenosaires.gob.ar, 2021-05-10)</code>. Su comentario incluye el hashtag <code>#tejido-urbano-caba</code>, tanto en Nuevo como en las tareas de Reforma, cuyo desafío propone ese comentario.
+* Después de la prueba piloto, el proceso se realiza en dos rondas, según el cronograma: la primera publica Nuevo y Reforma en dos pasos (primero Nuevo; después, con OSM descargado de nuevo, Reforma), y la segunda, con OSM descargado de nuevo, agrega Conflictos.
+
+Repositorio y código: [https://github.com/nicolaslazo/osm-bsas-building-import github.com/nicolaslazo/osm-bsas-building-import].
+
+=== Prueba piloto ===
+
+[[File:CABA_edificios_piloto_velez_sarsfield.png|thumb|right|420px|Prueba piloto: ocho manzanas de Vélez Sarsfield. Solo se suben las estructuras de Nuevo (verde)]]
+
+Antes de la ronda 1 se realizó una prueba piloto en ocho manzanas contiguas de Vélez Sarsfield, entre la avenida Juan Bautista Alberdi, Coronel Ramón Lorenzo Falcón, Fernández y Diputado Osvaldo Benedetti: <code>54-90</code>, <code>54-91</code>, <code>54-92</code>, <code>54-93</code>, <code>54-94</code>, <code>54-119A</code>, <code>54-119B</code> y <code>54-120</code>.
+
+El 21/10/2026 la cuenta de importación subió únicamente las estructuras de Nuevo, con el mismo formato que en la ronda 1 (changeset [https://www.openstreetmap.org/changeset/190860628 190860628]). Reforma y Conflictos no se modificaron.
+
+Estas manzanas reúnen los tres grupos en proporciones parecidas a las de toda la ciudad y contienen los casos que más conviene revisar antes de la importación masiva. Se subieron 240 estructuras, que suman 680 huellas del dataset. Después de la subida se esperaron unos días para que se actualizaran las herramientas de visualización y control de calidad, y el resultado se revisó en el hilo del foro.
+
+La revisión encontró dos problemas, que ya están corregidos en el proceso:
+
+* '''Paredes entre manzanas''': ocho nodos quedaron a pocos milímetros de la pared de un edificio vecino sin formar parte de ella, de modo que los dos edificios se superponían. Ocurría donde dos manzanas se tocan sin calle de por medio: cada una se limpiaba por separado y la pared compartida conservaba la superposición o el hueco del dataset. Ahora esas manzanas se limpian juntas, como un grupo de cobertura.
+* '''Posición de las huellas''': todo el dataset está corrido respecto de la ortofoto (ver [[#Posición de las huellas|Posición de las huellas]]). Los edificios del piloto se subieron con la posición original.
+
+El 24/11/2026 la cuenta de importación subió un changeset de modificación ([https://www.openstreetmap.org/changeset/192426603 192426603]) que llevó el piloto al estado actual del proceso.
+
+Antes de la ronda 1 se regeneran los archivos de Reforma y Conflictos del piloto. Si se detecta otro error, se corrige el proceso y, si hace falta, se revierte la subida según el [[#Plan de reversión|Plan de reversión]].
+
+Los dos changesets de la prueba piloto, la subida ([https://www.openstreetmap.org/changeset/190860628 190860628]) y la actualización ([https://www.openstreetmap.org/changeset/192426603 192426603]), pueden revisarse en OSM o descargarse en JOSM. La [https://github.com/nicolaslazo/osm-bsas-building-import/blob/main/piloto/velez-sarsfield/piloto-velez-sarsfield.geojson versión GeoJSON] reúne los tres grupos y puede verse sobre un mapa en GitHub, sin instalar nada.
+
+[[File:CABA_edificios_piloto_antes_despues.png|thumb|center|900px|El mapa de OSM antes y después de subir las 240 estructuras de Nuevo de la prueba piloto]]
+
+=== Plan de reversión ===
+
+Antes de la primera subida se documenta el procedimiento para deshacer la importación, como exigen las [[Import/Guidelines|Import Guidelines]]. Todos los changesets llevan el hashtag <code>#tejido-urbano-caba</code> en su comentario. Si una subida resulta defectuosa:
+
+# Se reúne la lista de changesets afectados: los de la cuenta de importación, para Nuevo, y los que llevan el hashtag, para Reforma. Ambos se filtran en [https://osmcha.org OSMCha] por usuario, comentario y rango de fechas.
+# Se revierten con [https://revert.monicz.dev osm-revert] o con el plugin [[JOSM/Plugins/Reverter|Reverter]] de JOSM, de a uno o por lote.
+# Donde otra persona editó un objeto después de la subida, la reversión produce un conflicto. Se resuelve a mano en JOSM y se conserva la edición posterior cuando es válida.
+# La reversión se anuncia en el hilo del foro, con la lista de changesets revertidos.
+
+== Importaciones similares ==
+
+Este plan sigue la estructura del import de edificios de Fortaleza (Brasil), que a su vez cita otros proyectos brasileños:
+
+* [[Pt:Fortaleza/Importação de Edifícios PMF|Fortaleza (Ceará)]]
+* [[Pt:Import/Catalogue/Brazil PMPA Buildings Import|Porto Alegre]]
+* [[Rio de Janeiro/Import IPP Buildings|Rio de Janeiro]]
+* [[PMSP Buildings Import|São Paulo]]
+* [[Pt:Vitória/Planimetria de Vitória|Vitória]]
+
+== Anexo técnico ==
+
+En esta sección se resume cada decisión con su motivo y las cifras que la respaldan, medidas en ejecuciones de prueba sobre PostGIS 3.6. El código completo está en el repositorio.
+
+<div class="mw-collapsible mw-collapsed">
+=== Fase 1: código catastral (SMP) ===
+
+Antes de cualquier limpieza geométrica debe corregirse la lectura del código catastral (SMP, <code>sección-manzana-parcela</code>), porque los errores en este punto se propagan a todos los pasos siguientes:
+
+* '''Normalización''': se eliminan los ceros a la izquierda de la sección y de la parte numérica de la manzana, sin modificar los sufijos con letra (<code>006A</code> → <code>6A</code>), y la grafía original se guarda en una columna aparte. Por ejemplo, <code>20-014</code> y <code>020-014</code> corresponden a la misma cuadra: las cuatro huellas de 020-014-045 comparten pared con las de 20-014. Sin normalizar, el proceso las trataba como dos cuadras distintas y limpiaba cada parte por separado. El problema afectaba a 19 secciones.
+* '''SMPs inválidos''': antes se reescribían como <code>0-0-0</code>, lo que los agrupaba a todos en una cuadra inexistente. Ahora se guardan como NULL y cada huella se publica como lote propio, sin <code>ref:cadastre</code>. Son 20.864 huellas.
+* '''SMPs atípicos''': códigos que no son un número ordinario con sufijo de letra, o lotes con más de 50 huellas (asentamientos informales, plazas, baldíos fiscales, etc.). En estos casos no se agrupa: cada huella se trata como edificio y lote independientes. Son 2.072 lotes y 40.556 huellas. Por ejemplo:
+** los asentamientos informales (<code>BEM</code>, 8.651 huellas), la familia más grande, que además se publican sin altura y sin código catastral;
+** el Cementerio de la Chacarita (<code>49-027-0FRE</code>): un solo lote de casi un kilómetro de lado con 72 huellas, donde cada panteón, cada galería de nichos y cada tramo del muro perimetral es una huella aparte.
+* Se corrigen además parcelas unidas por una barra y una <code>Ñ</code> con doble codificación.
+
+<gallery mode="packed" heights="340px">
+File:CABA_edificios_cuadra_20-014.png|Cuadra 20-014: 266 huellas con SMP 20-014 y 4 con SMP 020-014-045, pegadas entre sí
+File:CABA_edificios_smp_atipica_chacarita.png|SMP atípica real sobre el mapa de OSM: 72 huellas del Cementerio de la Chacarita en un solo lote catastral
+</gallery>
+
+=== Fase 2: posición y tolerancias geométricas ===
+
+'''Corrección de la posición''' (antes de toda limpieza, para que la limpieza vea las posiciones corregidas):
+
+* '''Medición''': se compararon las huellas con la ortofoto 2021 en una grilla de 1 km (160 ventanas con al menos 150 huellas de hasta 12 m de altura). 158 dan el mismo vector: mediana de 1,86 m al norte y 0,41 m al oeste, con desvío de 0,08 m y 0,07 m. Las dos ventanas restantes caen en asentamientos informales sin SMP.
+* '''Rotación y escala''': ajustar una transformación de similitud sobre las 10.141 manzanas comunes da una rotación de 0,22″ y una escala de −2,5 ppm. La mayor corrección que implicaría es de 2,7 cm en el borde de la ciudad, contra un ruido de medición entre manzanas de unos 18 cm, por lo que se aplica una traslación sola (panel D de la figura).
+* '''Parches''': algunas áreas no tienen el corrimiento. Se midieron 11.789 unidades (manzanas, y huellas sin SMP o de asentamientos informales agrupadas por contigüidad a 8 m), con el resultado de la tabla de abajo. Las áreas conocidas son la Villa 31, la Villa 21-24 y Ciudad Oculta; otras aparecen sueltas por la ciudad. La ortofoto 2017 muestra el mismo patrón, así que los parches están en el dataset y no en una ortofoto. Las manzanas de un parche se dejan como las entrega la ciudad, Villa 31 incluida (sus huellas quedan unos 2,9 m fuera de la ortofoto).
+* '''Vector propio''': tres manzanas se mueven con el que se midió en ellas, y se comprobó sobre la ortofoto que ajusta con los techos:
+** 54-126: 4,45 m al oeste y 1,82 m al norte;
+** 44-2L: 6,94 m al oeste y 4,89 m al norte;
+** 44-2R: 10,13 m al oeste y 13,14 m al norte.
+* '''Unidades sin medición confiable''': una unidad sin vector claro toma el de sus vecinas (sin corrimiento si todas las manzanas de alrededor son parche, el vector formal en caso contrario). De las 82 unidades a más de 1,5 m de todo vector, unas 78 son mediciones fallidas: terreno abierto sin bordes, o edificios altos cuya sombra desvía el ajuste.
+* '''Resultado''': 1.343.958 huellas desplazadas (264 con el vector de su manzana) y 30.915 sin cambios. La corrección sube la superposición mediana entre las estructuras y los edificios de OSM vinculados de 0,87 a 0,90 del menor de los dos y quita cerca del 1 % de las superposiciones con otros elementos de OSM.
+
+{| class="wikitable" style="text-align:right"
+|+ Unidades medidas, por corrimiento
+! style="text-align:left" | Corrimiento !! Unidades !! Corrección
+|-
+| style="text-align:left" | Vector formal (1,86 m al norte y 0,41 m al oeste) || 11.606 || style="text-align:left" | se mueven con el vector formal
+|-
+| style="text-align:left" | Sin corrimiento || 164 || style="text-align:left" | quedan como las entrega la ciudad
+|-
+| style="text-align:left" | Vector de la Villa 31 (2,39 m al norte y 1,56 m al este) || 16 || style="text-align:left" | quedan como las entrega la ciudad
+|-
+| style="text-align:left" | Vector propio || 3 || style="text-align:left" | se mueven con su propio vector
+|-
+! style="text-align:left" | Total !! 11.789 !!
+|}
+
+'''Grupos de cobertura''' (donde dos manzanas se tocan sin calle de por medio, comparten pared):
+
+* La limpieza y la simplificación trabajaban por manzana, con la premisa de que una calle la separa de las vecinas. Donde no hay calle, cada lado se limpiaba por separado y la pared compartida conservaba la superposición o el hueco de unos milímetros del dataset (los ocho nodos del piloto). Antes de esta corrección, el resultado tenía 285 pares de huellas de dos manzanas que se superponían (18.025 m²).
+* Ahora las manzanas cuyas huellas quedan a menos de 22 cm, directamente o en cadena, forman un grupo de cobertura. Hay 116 pares de manzanas así: 192 manzanas en 77 grupos de dos o más (el mayor, de 16), de 12.680 grupos en total. Tres grupos cruzan el límite entre dos secciones y se publican enteros en un solo archivo.
+* Al limpiar como una sola cobertura, cada superposición entre manzanas se la queda la huella mayor, como ya ocurría dentro de una manzana. 34 huellas pierden más de la mitad de su área, en 5 grupos; las que quedan partidas pasan a Conflictos.
+
+'''Tolerancias'''. Dos parámetros definen cómo se "cose" cada grupo de cobertura para que no queden huecos ni superposiciones:
+
+* '''Distancia de snapping''' (unir vértices cercanos): 22 cm. También se probó llevar a 22 cm el ancho de hueco tolerado, con un resultado mucho peor: 729 huellas vaciadas o desplazadas más de 2 m, contra 253 con la combinación elegida. Por eso el ancho de hueco se mantuvo en 2,2 cm y solo el snapping se subió a 22 cm.
+* '''Simplificación de la cobertura''' (<code>ST_CoverageSimplify</code>) a 22 cm, incluidos los bordes entre cuadras. Reduce los vértices de 15,1 a 12,0 millones sin desplazar ningún punto más de 50 cm.
+* Las huellas que la limpieza deja vacías (su geometría colapsa a nula) se descartan y no pasan a Conflictos. Son 253 de 1,39 millones: duplicados casi idénticos con distinta altura.
+* Se fija la versión de PostGIS en 17-3.6, porque la limpieza de cobertura no existe en 3.5, y el runner de migraciones se detiene ante el primer error en lugar de continuar silenciosamente.
+* Las huellas de un mismo lote y altura se unen en un solo edificio solo si comparten una pared (una línea). Si se tocan únicamente en una esquina (un punto), no se consideran conectadas.
+
+[[File:CABA_edificios_limpieza_77-098-004C.png|thumb|right|480px|Lote 77-098-004C antes y después de la limpieza geométrica]]
+
+'''Ejemplo real''' (lote <code>77-098-004C</code>, Mercado Vélez Sarsfield): el dataset de origen trae 8 huellas superpuestas, cinco de ellas de 2,8 m. Las huellas de igual altura que se tocan se unen, las anidadas se recortan de su contenedor y la cobertura se limpia y simplifica. El resultado son 4 partes sin superposición y 50 vértices en lugar de 139.
+
+<div style="clear:both"></div>
+=== Fase 3: modelo de salida ===
+
+* Los archivos <code>.osm</code> se generan con [https://github.com/roelderickx/ogr2osm ogr2osm], leyendo directamente de PostGIS y unificando los nodos con la misma coordenada redondeada, de modo que los edificios vecinos compartan los nodos de su pared común.
+* '''Redondeo de coordenadas''': 7 decimales (~1,1 cm), la precisión nativa de OSM. Cada punto se desplaza como máximo ~0,55 cm, menos que el ancho de hueco de la Fase 2, por lo que no se rompen la cobertura ni las paredes compartidas.
+* Las estructuras con sectores de distinta altura se publican con el modelo Simple 3D completo: un contorno {{Tag|building|yes}} más una {{Tag|building:part|yes}} por huella, como en el ejemplo de [[#Combinación de datos|Combinación de datos]].
+* '''Agujeros interiores''', como los patios: si el hueco mide menos de 1 m² se rellena, por tratarse de ruido de escaneo; si es mayor, el edificio se publica como relación {{Tag|type|multipolygon}}. El hueco más grande detectado es la cancha del estadio Monumental (26.347 m²).
+
+=== Fase 4: clasificación ===
+
+En esta fase se decide si cada estructura es Nuevo, Reforma o Conflictos. Las reglas son estas:
+
+* '''Vínculo''': una estructura y un edificio de OSM quedan vinculados cuando se superponen en al menos 1 m² y en más de la mitad del menor de los dos. Se probó vincular con cualquier superposición a partir del 5 %, pero eso generaba cadenas N:M enormes (hasta 1.954 huellas enredadas con 1.613 edificios de OSM), porque OSM y la ciudad no siempre dividen los edificios por las mismas paredes.
+* '''Grupo parejo''': los vínculos forman grupos de estructuras y edificios de OSM (1:1, N:1, 1:N o N:M). Para que un grupo sea Reforma, la unión de sus estructuras y la unión de sus edificios de OSM deben superponerse en más de la mitad de la mayor de las dos. Si no se cumple, el grupo es desparejo y pasa a Conflictos.
+** Así se evita que las etiquetas de un local de 30 m² pasen a un edificio de 300 m², o que un edificio de OSM dibujado sobre el terreno entero se reduzca a una sola casa.
+** La comparación se hace por grupo y no por par: en un N:1 cada huella cubre solo una parte del edificio de OSM, aunque entre todas lo cubran entero.
+* '''1:1 y N:1''' (una o varias huellas de la ciudad contra un solo edificio de OSM) que forman un grupo parejo se clasifican como Reforma, aunque las formas no coincidan exactamente. No se aplica ningún otro umbral de superposición ni de distancia: la geometría de la ciudad proviene de fotogrametría y es más precisa que un dibujo a mano, y una forma distinta indica que el dibujo de OSM está desactualizado.
+* '''Regla del vecino''': si alguna parte de un grupo de Reforma se superpone con un edificio de OSM no vinculado que va a permanecer (sin cambios o en Conflictos), el grupo entero pasa a Conflictos, para no agregar superposiciones nuevas a OSM.
+** Los edificios de OSM de cualquier grupo que va a Conflictos permanecen, por lo que también retienen a sus vecinos.
+** En la ejecución de prueba, esta regla retiene el 40 % de los grupos que de otro modo serían Reforma (5.598 de 13.864).
+** Si el vecino se publica, el grupo se libera en la ronda siguiente.
+* '''Otros elementos de OSM''': lo que pisa un elemento de OSM que no es un edificio pasa a Conflictos, y una persona decide cada caso.
+** '''Qué se retiene''': una estructura que sería Nuevo y se superpone con una calle, vía, curso de agua, espejo de agua, parque, plaza de juegos, jardín, cancha o pista, estacionamiento o cementerio mapeados. También un grupo de Reforma entero si alguna de sus estructuras se superpone con uno de esos elementos, aunque el edificio de OSM ya lo hiciera.
+** '''Cuándo cuenta''': cuando el elemento entra más de 0,5 m en la estructura (el que solo roza una pared no cuenta), a cualquier nivel (hay pasarelas, túneles y rampas).
+** '''Elementos''':
+*** vías con <code>highway</code>, <code>area:highway</code>, <code>railway</code> o <code>waterway</code>;
+*** áreas con <code>natural=water</code>, <code>leisure=park|pitch|playground|garden|track</code>, <code>amenity=parking</code> o <code>landuse=railway|grass|cemetery</code>.
+* '''Edificio de OSM posterior a la fecha de los datos''': si algún edificio de OSM de un grupo de Reforma se dibujó por primera vez después del 10/05/2021, el grupo pasa a Conflictos: puede estar donde el edificio del dataset ya se demolió, y Reforma lo reemplazaría con una forma más vieja.
+** La fecha sale de la primera versión del way, así que un edificio dibujado antes y redibujado después cuenta como posterior.
+* '''Obras posteriores a la fecha de los datos''': una estructura de una parcela con una obra iniciada desde el 10/05/2021 (Obras Iniciadas, de cualquier tipo, terminada o no) pasa a Conflictos, tanto si sería Nuevo como si forma parte de un grupo de Reforma, porque una obra implica una demolición o deja desactualizada la huella.
+** La diferencia entre la fotogrametría y esa fecha se toma como despreciable, y se aceptan algunos falsos positivos y negativos.
+* '''1:N''' (una huella contra varios edificios de OSM): se fusiona como Reforma si a lo sumo uno de esos edificios tiene etiquetas propias (nombre, dirección, etc.). Con dos o más edificios etiquetados pasa a Conflictos, porque no hay un criterio seguro para decidir qué etiquetas conservar.
+* '''N:1''' (varias huellas contra un edificio de OSM): la estructura con mayor superposición conserva el way, su historial y sus etiquetas; las demás se agregan como ways nuevos, sin etiquetas. Si el edificio de OSM tiene etiquetas y sus estructuras caen en más de un lote, el grupo pasa a Conflictos: las etiquetas podrían corresponder a un lote distinto del que conserva el way.
+* Los '''motivos de Conflictos''' son doce (tabla de abajo). Cada estructura guarda en la base del proceso todos los motivos que le corresponden, pero no se publican como etiqueta ni en los archivos: JOSM oculta <code>fixme</code> por defecto, y esas etiquetas podían llegar a OSM sin que nadie las viera.
+
+{| class="wikitable" style="text-align:right"
+|+ Estructuras en Conflictos por motivo (ejecución de prueba)
+! style="text-align:left" | Motivo !! Estructuras
+|-
+| style="text-align:left" | Vecino que permanece || 17.729
+|-
+| style="text-align:left" | Superposición sin vínculo || 15.905
+|-
+| style="text-align:left" | Superposición con un elemento de OSM que no es un edificio || 13.312
+|-
+| style="text-align:left" | N:1 con etiquetas en varios lotes || 10.537
+|-
+| style="text-align:left" | Edificio de OSM posterior a la fecha de los datos || 10.433
+|-
+| style="text-align:left" | Obra iniciada desde la fecha de los datos || 8.431
+|-
+| style="text-align:left" | Grupo desparejo || 7.101
+|-
+| style="text-align:left" | Enredo N:M || 1.255
+|-
+| style="text-align:left" | <code>building:part</code> ya en OSM || 788
+|-
+| style="text-align:left" | 1:N con etiquetas ambiguas || 642
+|-
+| style="text-align:left" | Huella partida en la limpieza || 462
+|-
+| style="text-align:left" | Geometría inválida || 0
+|}
+
+Son 62.004 estructuras en Conflictos. Una estructura puede tener varios motivos (17.653 tienen más de uno), por lo que la columna suma más que el total.
+
+[[File:CABA_edificios_grupo_N1_08-060.png|thumb|right|420px|Grupo N:1 real: tres estructuras del dataset vinculadas a un único edificio de OSM]]
+
+'''Ejemplo de vínculo:''' la ciudad divide un edificio en tres huellas y OSM lo tiene dibujado como uno solo. Si cada huella tiene más de la mitad de su área dentro de ese edificio de OSM, las tres quedan vinculadas como un grupo N:1. Si además entre las tres cubren más de la mitad del edificio de OSM, el grupo es parejo y se clasifica como Reforma, aunque la forma de cada huella no coincida exactamente con el dibujo de OSM.
+
+'''Ejemplo real''' (SMP <code>08-060-009</code> a <code>011</code>): tres casas vecinas, cada una en su propio lote, están dibujadas en OSM como un solo edificio sin etiquetas propias. Cada estructura tiene entre el 61 % y el 78 % de su área dentro de ese edificio, por lo que las tres quedan vinculadas. Entre las tres cubren el 51 % del edificio de OSM, de modo que el grupo es parejo, por poco. La de mayor superposición conserva el way; las otras dos se agregan como ways nuevos.
+
+<div style="clear:both"></div>
+[[File:CABA_edificios_regla_del_vecino_31-102-029A.png|thumb|left|360px|Regla del vecino: la estructura cubre 27 m² de un edificio de OSM no vinculado y el grupo pasa a Conflictos]]
+
+'''Ejemplo real de la regla del vecino''' (SMP <code>31-102-029A</code>): la estructura (241 m²) está vinculada a un edificio de OSM de casi el mismo tamaño (242 m²), con el que se superpone en un 86 %, y sería Reforma. Pero además cubre 27 m² de un edificio vecino (un local de ropa de 198 m²) que no está vinculado a ninguna huella. Ese vecino permanece en OSM, de modo que la Reforma agregaría una superposición nueva; por eso el grupo pasa a Conflictos.
+
+<div style="clear:both"></div>
+[[File:CABA_edificios_grupo_desparejo_74-83-019.png|thumb|right|360px|Grupo desparejo: una panadería de 57 m² vinculada a una estructura de 1.141 m²]]
+
+'''Ejemplo real de grupo desparejo''' (SMP <code>74-83-019</code>): en OSM hay una panadería dibujada como un edificio de 57 m², con nombre y tipo de comercio. La estructura de la ciudad que la contiene mide 1.141 m². Se superponen en 45 m², más de la mitad de la panadería, por lo que quedan vinculadas; pero esa superposición es solo el 4 % de la estructura. Como Reforma, el nombre y el comercio de la panadería pasarían al edificio entero. Por eso el grupo pasa a Conflictos.
+
+Los edificios de OSM sin ninguna huella debajo (por ejemplo, uno demolido que el dataset ya no registra) quedan fuera del proceso: no se clasifican, no se listan y no se modifican.
+
+<div style="clear:both"></div>
+=== Fase 5: verificación ===
+
+Dos controles detienen la ejecución completa si fallan, y en ese caso no se escribe ningún archivo:
+
+* '''Control 1''', después de la limpieza geométrica (no necesita datos de OSM): cada grupo de cobertura forma una cobertura válida, no hay geometrías nulas ni multiparte, la cantidad de huellas cierra en cada paso de la migración y las huellas de dos grupos de cobertura distintos no quedan a menos de 2,2 cm.
+* '''Control 2''', después de clasificar y antes de generar archivos: cada estructura está en un solo grupo, ningún Nuevo pisa un edificio de OSM y ninguna estructura queda partida entre dos archivos.
+
+Los demás chequeos (deriva geométrica, distribución de alturas, coherencia espacial del SMP, idempotencia de una segunda ejecución, etc.) generan un reporte, pero no detienen la ejecución.
+
+=== Fase 6: publicación (detalle técnico) ===
+
+* La copia de referencia de OSM del 5/10/2025 (la línea de base) se usa solo para calibrar umbrales. No se publica nada derivado de ella.
+* Antes de cada ronda se descarga OSM de nuevo con [[Overpass API|Overpass]], acotado al polígono de CABA, en dos consultas:
+** la principal (<code>out meta;</code>, en <code>.osm</code> crudo) trae los edificios, incluyendo <code>building:part</code>, las relaciones y toda vía que comparta un nodo con un edificio, y además las calles, vías, aguas y áreas abiertas que se comparan con las estructuras (ver [[#Fase 4: clasificación|Fase 4]]);
+** la segunda, con la fecha de los datos, devuelve qué ways ya tenían la etiqueta <code>building</code> el 10/05/2021.
+* Archivos de Nuevo y Conflictos:
+** Nuevo: uno por sección (94). El más grande tiene unas 29.000 vías y 124.000 nodos (~18 MB); el mediano, unas 12.000 vías (~8 MB). En total Nuevo suma unos 6,3 millones de elementos (1,25 millones de vías y 5,0 millones de nodos), que la cuenta de importación sube en changesets de hasta 10.000 elementos.
+** Conflictos: uno por grupo de cobertura (7.387 archivos).
+** Un grupo de cobertura que cruza el límite de una sección va entero al archivo de la sección de su clave.
+** Las huellas sin SMP van en archivos pequeños aparte (914 de Nuevo y 352 de Conflictos); falta decidir si se agrupan.
+* Reforma se publica como desafío de MapRoulette, con una tarea por cada conjunto de grupos de Reforma vecinos (los que comparten una posición de nodo, directamente o a través de otros) dentro de un mismo grupo de cobertura.
+** En la ejecución de prueba son 5.946 tareas: 4.784 con un solo grupo y 1.162 con dos o más; la mayor tiene 21 grupos.
+** Cada tarea trae un <code>.osm</code>/<code>.osc</code> que JOSM carga como cambio propuesto; el mapeador lo revisa, lo ajusta si hace falta y lo sube desde su propia cuenta. Por eso no se usa aquí la cuenta de importación, que las Import Guidelines reservan para ediciones que nadie revisa una por una.
+* Reforma se genera después de subir Nuevo, con OSM descargado de nuevo. Donde un nodo de Reforma cae exactamente en la posición de un nodo existente, se reutiliza ese nodo, así que los edificios de Reforma comparten las paredes con los Nuevos de al lado sin duplicar nodos. Los nodos viejos que quedan sin uso cuando se completan varias tareas vecinas se verifican contra OSM y se eliminan antes de la ronda siguiente.
+* Cada changeset lleva <code>source=*</code> con el dataset y la fecha del archivo (2021-05-10), que el script de descarga lee del propio archivo y guarda junto a él. No se agrega <code>source</code> a cada objeto, siguiendo la práctica actual de OSM.
+* Antes de la ronda 1 deben cumplirse dos condiciones: el procedimiento de reversión documentado (ver [[#Plan de reversión|Plan de reversión]]) y los 14 días de espera en el foro transcurridos sin objeciones pendientes.
+</div>
+
+== Fuentes ==
+
+* [https://data.buenosaires.gob.ar/dataset/tejido-urbano Dataset Tejido Urbano]
+* [https://data.buenosaires.gob.ar/dataset/obras-iniciadas Dataset Obras Iniciadas]
+* [https://community.openstreetmap.org/t/datos-abiertos-de-edificacion-de-caba/117029 Hilo del foro OSM Argentina]
+* [https://github.com/nicolaslazo/osm-bsas-building-import Repositorio del pipeline]
