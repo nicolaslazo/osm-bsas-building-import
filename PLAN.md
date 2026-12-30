@@ -1731,5 +1731,7 @@ resolve. Informal discussion can continue in the existing forum thread
       Applied locally to the fetch: every building and part within 8 mm of
       the run's shape, no node within 1 cm of a building way it is not on
       (the eight reported nodes gone), no pilot building overlapping another
-      building. File: `piloto/velez-sarsfield/piloto-velez-sarsfield-actualizacion.osc`.
-      Not uploaded. Reforma and Conflictos of the pilot not regenerated.
+      building.
+      Uploaded (2026-11-24): changeset 192426603, from the import account.
+      The `.osc` is not kept in the repo; it can be downloaded from the
+      changeset. Reforma and Conflictos of the pilot not regenerated.
