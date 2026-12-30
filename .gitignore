@@ -6,3 +6,4 @@ data/
 !piloto/**/*.geojson
 .venv/
 .env
+__pycache__/
